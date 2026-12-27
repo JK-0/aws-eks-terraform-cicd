@@ -1,0 +1,5 @@
+app_name                            = "myapp-app"
+default_node_size                   = "t3.medium"
+default_nodegroup_desire_node_count = 3
+default_nodegroup_max_node_count    = 5
+default_nodegroup_min_node_count    = 1

@@ -1,0 +1,123 @@
+name: Terraform Infrastructure For AWS Prod
+run-name: ${{ github.event.inputs.workflow }} - Terraform Infrastructure For AWS Prod
+on:
+  workflow_dispatch:
+    inputs:
+      workflow:
+        type: choice
+        description: Enter your choice to perform
+        options: 
+          - apply
+          - destroy
+jobs:
+  terraform_operations:
+    name: Terraform Operations AWS k8s - ${{ github.event.inputs.workflow }}
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: "environments/prod"
+    steps:
+
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Configure Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.2"
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: "us-east-1"
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{secrets.AWS_SECRET_ACCESS_KEY }}
+
+      - name: Terraform Init
+        id: init
+        run: |
+          terraform init
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Terraform Plan AWS Resources
+        if: ${{ github.event.inputs.workflow == 'apply' }}
+        run: terraform plan -target=module.aws_resources
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Terraform Apply AWS Resources
+        if: ${{ github.event.inputs.workflow == 'apply' }}
+        run: terraform apply -target=module.aws_resources -auto-approve
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Terraform Plan Kubernetes Resources
+        if: ${{ github.event.inputs.workflow == 'apply' }}
+        run: terraform plan -target=module.kubernetes
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Terraform Apply Kubernetes Resources
+        if: ${{ github.event.inputs.workflow == 'apply' }}
+        run: terraform apply -target=module.kubernetes -var="datadog_api_key=${{ secrets.DATADOG_KEY }}" -auto-approve
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Terraform Plan Final
+        if: ${{ github.event.inputs.workflow == 'apply' }}
+        run: terraform plan
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Terraform Apply Final
+        if: ${{ github.event.inputs.workflow == 'apply' }}
+        run: terraform apply -auto-approve
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+      
+      - name: Terraform Destroy kubernetes
+        if: ${{ github.event.inputs.workflow == 'destroy' }}
+        run: terraform destroy -target=kubernetes_manifest.clusterissuer -auto-approve
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Terraform Destroy kubernetes modules
+        if: ${{ github.event.inputs.workflow == 'destroy' }}
+        run: terraform destroy -target=module.kubernetes -auto-approve
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Terraform Destroy aws resources
+        if: ${{ github.event.inputs.workflow == 'destroy' }}
+        run: terraform destroy -target=module.aws_resources -auto-approve
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Summary Output
+        if: ${{ github.event.inputs.workflow == 'apply' }}
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+        run: |
+          echo "## EKS Ingress Configuration" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "To configure a domain for this EKS cluster ingress, follow these steps:" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "1. **Determine the Load Balancer Hostname**:" >> $GITHUB_STEP_SUMMARY
+          echo "   - The Load Balancer hostname for this cluster is:" >> $GITHUB_STEP_SUMMARY
+          echo "     \`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "     $(cat loadbalancer.txt)" >> $GITHUB_STEP_SUMMARY
+          echo "     \`\`\`" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "2. **Configure Your DNS Provider**:" >> $GITHUB_STEP_SUMMARY
+          echo "   - Add **CNAME record** in your DNS provider's settings (e.g., Route 53) with the following details:" >> $GITHUB_STEP_SUMMARY
+          echo "     - **Host/Name**: Domains/Sub-Domain name you want to use (e.g., \`app.example.com\` or \`test.example.com\`)." >> $GITHUB_STEP_SUMMARY
+          echo "     - **Value**: Use the Load Balancer hostname provided above." >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "3. **Verify the Configuration**:" >> $GITHUB_STEP_SUMMARY
+          echo "   - Allow some time for the DNS changes to propagate." >> $GITHUB_STEP_SUMMARY
+          echo "   - Test Domains to ensure it resolves correctly to the EKS cluster ingress." >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "---" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "### Example for Route 53" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "1. Navigate to your **Route 53 Console**." >> $GITHUB_STEP_SUMMARY
+          echo "2. Select your hosted zone for the domain." >> $GITHUB_STEP_SUMMARY
+          echo "3. Click **Create Record** and use the following values:" >> $GITHUB_STEP_SUMMARY
+          echo "   - **Record type**: CNAME" >> $GITHUB_STEP_SUMMARY
+          echo "   - **Value**: \`$(cat loadbalancer.txt)\`" >> $GITHUB_STEP_SUMMARY
+          echo "4. Save the record." >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "---" >> $GITHUB_STEP_SUMMARY
+          echo "### Notes" >> $GITHUB_STEP_SUMMARY
+          echo "- Ensure that your ingress is properly configured in the EKS cluster to handle traffic for the specified domain." >> $GITHUB_STEP_SUMMARY
+          echo "- DNS changes may take several minutes to propagate globally." >> $GITHUB_STEP_SUMMARY

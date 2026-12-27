@@ -1,0 +1,235 @@
+name: Deploy Frontend and Backend
+run-name: Workflow ${{ inputs.workflow }} by @${{ github.actor }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      workflow:
+        type: choice
+        description: Enter your choice to perform
+        options: 
+          - frontend-plan
+          - frontend-apply
+          - frontend-destroy
+          - backend-plan
+          - backend-apply
+          - backend-destroy
+      ec2_type:
+        type: choice
+        description: Enter Ec2 instance type 
+        options: 
+          - t2.micro
+          - t3.small
+          - c5ad.large
+          - m5a.2xlarge
+          - m5a.4xlarge
+          - m5a.8xlarge
+          - m5a.12xlarge
+          - m5a.16xlarge
+          - m5a.24xlarge
+          - m6i.2xlarge
+          - m6i.4xlarge
+          - m6i.8xlarge
+          - m6i.12xlarge
+          - m6i.16xlarge
+          - m6i.24xlarge
+          - m6i.32xlarge
+          - m6i.metal
+      region:
+        description: Enter the region 
+        required: true
+        default: us-east-1
+      availability_zone:
+        description:  Enter the availability zone
+        required: true
+        default:  us-east-1a
+      access_key:
+        description: Enter the AWS Credential Access Key (If not provided, default value will be used from secrets)
+        required: false
+      secret_key:
+        description: Enter the AWS Credential Secret Key (If not provided, default value will be used from secrets)
+        required: false
+
+jobs:
+  check_and_create_s3_bucket:
+    name: Check and Create S3 Bucket if Not Exists for backend state management
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ inputs.region }}
+          aws-access-key-id: ${{ inputs.access_key || secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ inputs.secret_key || secrets.AWS_SECRET_ACCESS_KEY }}
+
+      - name: Check if S3 bucket exists
+        id: check_bucket
+        run: |
+          region="${{ inputs.region }}"
+          bucket_prefix="myapp-tf-state-staging-${region}"
+          current_timestamp=$(date +"%d%m%Y%H%M")
+          existing_bucket=$(aws s3api list-buckets --query "Buckets[?starts_with(Name, '${bucket_prefix}')].Name" --output text)
+ 
+          if [ -n "$existing_bucket" ]; then
+            first_existing_bucket=$(echo "$existing_bucket" | awk '{print $1}')
+            echo "Bucket(s) starting with '${bucket_prefix}' already exists: $existing_bucket"
+            echo "Using the first existing bucket: $first_existing_bucket"
+            echo "TF_BACKEND_BUCKET=$first_existing_bucket" >> $GITHUB_OUTPUT
+          else
+            new_bucket_name="${bucket_prefix}-${current_timestamp}"
+            echo "No buckets found starting with '${bucket_prefix}'. Creating new bucket ${new_bucket_name}..."
+            if [ "${region}" == "us-east-1" ]; then
+              aws s3api create-bucket --bucket "${new_bucket_name}" --region "${region}" --acl private
+            else
+              aws s3api create-bucket --bucket "${new_bucket_name}" --region "${region}" --create-bucket-configuration LocationConstraint="${region}" --acl private
+            fi
+            echo "Applying public access block to the created bucket"
+            aws s3api put-public-access-block \
+              --bucket "${new_bucket_name}" \
+              --public-access-block-configuration "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+            echo "TF_BACKEND_BUCKET=${new_bucket_name}" >> $GITHUB_OUTPUT
+          fi
+          aws s3api list-buckets --query "Buckets[].Name"
+
+  terraform_operations:
+    name: Terraform Operations - ${{ github.event.inputs.workflow }}
+    runs-on: ubuntu-latest
+    needs: check_and_create_s3_bucket
+    steps:
+      - name: Set Environment Variables
+        id: set_env
+        run: |
+          case "${{ github.event.inputs.workflow }}" in
+            frontend-plan|frontend-apply|frontend-destroy)
+              echo "WORKING_DIRECTORY=environments/staging/terraform/frontend_server" >> $GITHUB_ENV
+              echo "TFSTATE_KEY=frontend/tfstate" >> $GITHUB_ENV
+              ;;
+            backend-plan|backend-apply|backend-destroy)
+              echo "WORKING_DIRECTORY=environments/staging/terraform/backend_server" >> $GITHUB_ENV
+              echo "TFSTATE_KEY=backend/tfstate" >> $GITHUB_ENV
+              ;;
+            *)
+              echo "Invalid workflow input" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Checkout Repo
+        uses: actions/checkout@v4
+
+      - name: Configure Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.2"
+
+      - name: Configure AWS Credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: ${{ inputs.region }}
+          aws-access-key-id: ${{ inputs.access_key || secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ inputs.secret_key || secrets.AWS_SECRET_ACCESS_KEY }}
+
+      - name: List S3 Buckets and Set TF_BACKEND_BUCKET
+        id: list_buckets
+        run: |
+          region="${{ inputs.region }}"
+          bucket_prefix="myapp-tf-state-staging-${region}"
+          existing_bucket=$(aws s3api list-buckets --query "Buckets[?starts_with(Name, '${bucket_prefix}')].Name" --output text)
+          first_existing_bucket=$(echo "$existing_bucket" | awk '{print $1}')
+          echo "TF_BACKEND_BUCKET=${first_existing_bucket}" >> $GITHUB_ENV
+
+      - name: Print TF_BACKEND_BUCKET
+        run: echo "TF_BACKEND_BUCKET=${{ env.TF_BACKEND_BUCKET }}"
+
+      - name: Install dependencies
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Copy Config
+        run: |
+          python -m pip install --upgrade pip
+          pip install awscli
+          if [ "${{ github.event.inputs.workflow }}" == "frontend-plan" ] || [ "${{ github.event.inputs.workflow }}" == "frontend-apply" ] || [ "${{ github.event.inputs.workflow }}" == "frontend-destroy" ]; then
+            mkdir -p /home/runner/work/aws-eks-terraform-cicd/aws-eks-terraform-cicd/environments/staging/terraform/frontend_server/frontend_config
+            AWS_ACCESS_KEY_ID=${{ secrets.S3_AWS_ACCESS_KEY_ID }} AWS_SECRET_ACCESS_KEY=${{ secrets.S3_AWS_SECRET_ACCESS_KEY }} aws s3 sync s3://configs-myapp/front_end/ /home/runner/work/aws-eks-terraform-cicd/aws-eks-terraform-cicd/environments/staging/terraform/frontend_server/frontend_config
+          else
+            mkdir -p /home/runner/work/aws-eks-terraform-cicd/aws-eks-terraform-cicd/environments/staging/terraform/backend_server/backend_config
+            AWS_ACCESS_KEY_ID=${{ secrets.S3_AWS_ACCESS_KEY_ID }} AWS_SECRET_ACCESS_KEY=${{ secrets.S3_AWS_SECRET_ACCESS_KEY }} aws s3 sync s3://configs-myapp/back_end/ /home/runner/work/aws-eks-terraform-cicd/aws-eks-terraform-cicd/environments/staging/terraform/backend_server/backend_config
+          fi
+
+      - name: Terraform fmt
+        id: fmt
+        run: terraform fmt -check
+        continue-on-error: true
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Terraform Init
+        id: init
+        run: |
+          terraform init \
+            -backend-config="bucket=${{ env.TF_BACKEND_BUCKET }}" \
+            -backend-config="region=${{ inputs.region }}" \
+            -backend-config="key=${{ env.TFSTATE_KEY }}"
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Terraform Validate
+        if: ${{ github.event.inputs.workflow == 'frontend-plan' || github.event.inputs.workflow == 'backend-plan' }}
+        id: validate
+        run: terraform validate
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Terraform Plan
+        if: ${{ github.event.inputs.workflow == 'frontend-plan' || github.event.inputs.workflow == 'backend-plan' }}
+        id: plan
+        run: terraform plan
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Terraform Apply Front_End
+        if: ${{ github.event.inputs.workflow == 'frontend-apply' }}
+        id: apply_front_end
+        run: |
+          region="${{ inputs.region }}"
+          frontend_eip=$(aws ec2 describe-addresses --filters "Name=tag:Name,Values=myapp_frontend_eip" --query 'Addresses[*].{PublicIp:PublicIp, AllocationId:AllocationId, Tags:Tags}' --output json)
+          frontend_eip_allocation_id=$(aws ec2 describe-addresses --filters "Name=tag:Name,Values=myapp_frontend_eip" --query 'Addresses[*].AllocationId' --output text)
+          ami_id=$(aws ec2 describe-images --region $region --filters "Name=name,Values=ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*" --query "Images[0].ImageId" --output text)
+
+          if [[ $frontend_eip != "[]" ]]; then
+            echo "Elastic IPs found, running terraform apply with create_eip=false..."
+            create_ecr=$(aws ecr describe-repositories --repository-names myapp/frontend --region $region > /dev/null 2>&1 && echo false || echo true)
+            terraform apply -var="create_eip=false" -var="create_ecr=$create_ecr" -var="eip_allocation_id=$frontend_eip_allocation_id" -var="ec2_instance_type=${{ inputs.ec2_type }}" -var="datadog_api_key=${{ secrets.DATADOG_KEY }}" -var="region=${{ inputs.region }}" -var="ec2_base_ami=$ami_id" -var="availability_zone=${{ inputs.availability_zone }}" -auto-approve
+          else
+            echo $ami_id
+            echo "Elastic IPs not found, running terraform apply with create_eip=true..."
+            create_ecr=$(aws ecr describe-repositories --repository-names myapp/frontend --region $region > /dev/null 2>&1 && echo false || echo true)
+            terraform apply -var="create_eip=true" -var="create_ecr=$create_ecr" -var="ec2_instance_type=${{ inputs.ec2_type }}" -var="datadog_api_key=${{ secrets.DATADOG_KEY }}" -var="region=${{ inputs.region }}" -var="ec2_base_ami=$ami_id" -var="availability_zone=${{ inputs.availability_zone }}" -auto-approve
+          fi
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Terraform Apply Back_End
+        if: ${{ github.event.inputs.workflow == 'backend-apply' }}
+        id: apply_back_end
+        run: |
+          region="${{ inputs.region }}"
+          backend_eip=$(aws ec2 describe-addresses --filters "Name=tag:Name,Values=myapp_backend_eip" --query 'Addresses[*].{PublicIp:PublicIp, AllocationId:AllocationId, Tags:Tags}' --output json)
+          backend_eip_allocation_id=$(aws ec2 describe-addresses --filters "Name=tag:Name,Values=myapp_backend_eip" --query 'Addresses[*].AllocationId' --output text)
+          ami_id=$(aws ec2 describe-images --region $region --filters "Name=name,Values=ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*" --query "Images[0].ImageId" --output text)
+
+          if [[ $backend_eip != "[]" ]]; then
+            echo "Elastic IPs found, running terraform apply with create_eip=false..."
+            create_ecr=$(aws ecr describe-repositories --repository-names myapp/backend --region $region > /dev/null 2>&1 && echo false || echo true)
+            terraform apply -var="create_eip=false" -var="create_ecr=$create_ecr" -var="eip_allocation_id=$backend_eip_allocation_id" -var="ec2_instance_type=${{ inputs.ec2_type }}" -var="datadog_api_key=${{ secrets.DATADOG_KEY }}" -var="region=${{ inputs.region }}" -var="ec2_base_ami=$ami_id" -var="availability_zone=${{ inputs.availability_zone }}" -auto-approve
+          else
+            echo $ami_id
+            echo "Elastic IPs not found, running terraform apply with create_eip=true..."
+            create_ecr=$(aws ecr describe-repositories --repository-names myapp/backend --region $region > /dev/null 2>&1 && echo false || echo true)
+            terraform apply -var="create_eip=true" -var="create_ecr=$create_ecr" -var="ec2_instance_type=${{ inputs.ec2_type }}" -var="datadog_api_key=${{ secrets.DATADOG_KEY }}" -var="region=${{ inputs.region }}" -var="ec2_base_ami=$ami_id" -var="availability_zone=${{ inputs.availability_zone }}" -auto-approve
+          fi
+        working-directory: ${{ env.WORKING_DIRECTORY }}
+
+      - name: Terraform Destroy
+        if: ${{ github.event.inputs.workflow == 'frontend-destroy' || github.event.inputs.workflow == 'backend-destroy' }}
+        id: destroy
+        run: terraform destroy -var="region=${{ inputs.region }}" -auto-approve
+        working-directory: ${{ env.WORKING_DIRECTORY }}
