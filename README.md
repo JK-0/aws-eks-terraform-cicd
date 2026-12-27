@@ -1,6 +1,11 @@
 # AWS EKS Terraform & CI/CD Infrastructure
 
+[![CI](https://github.com/JK-0/aws-eks-terraform-cicd/actions/workflows/ci.yml/badge.svg)](https://github.com/JK-0/aws-eks-terraform-cicd/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 Terraform modules and GitHub Actions pipelines for a two-environment AWS platform: an **EC2-based staging environment** and an **EKS-based production environment**. This repo is the infrastructure-design portion (IaC + CI/CD) of a larger product build — the application code itself is intentionally not included here.
+
+For a deeper dive — full resource breakdown, the CI/CD pipeline stage-by-stage, what kind of projects this shape of architecture fits, a cost estimate, and known trade-offs — see [`docs/architecture.md`](docs/architecture.md).
 
 ## Highlights
 
@@ -27,11 +32,10 @@ Terraform modules and GitHub Actions pipelines for a two-environment AWS platfor
 │       ├── modules/aws/           # VPC, EKS cluster, node group, IAM/IRSA
 │       └── modules/kubernetes/    # cert-manager, nginx-ingress, secrets-store-csi-driver, datadog
 └── .github/workflows/
+    ├── ci.yml                     # terraform fmt + validate on every push/PR
     ├── staging-terraform.yml      # frontend/backend plan·apply·destroy on EC2
     └── prod-terraform.yml         # apply·destroy the EKS stack
 ```
-
-See [`docs/architecture.md`](docs/architecture.md) for diagrams of both environments and the CI/CD flow.
 
 ## Running it yourself
 

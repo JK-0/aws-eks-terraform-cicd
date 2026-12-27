@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  fmt:
+    name: terraform fmt
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.2"
+      - run: terraform fmt -check -recursive .
+
+  validate:
+    name: terraform validate (${{ matrix.working-directory }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        working-directory:
+          - environments/staging/terraform
+          - environments/staging/terraform/backend_server
+          - environments/staging/terraform/frontend_server
+          - environments/prod
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.2"
+      # Real deploys configure the S3 backend at init-time via -backend-config
+      # (see .github/workflows/*-terraform.yml); -backend=false lets CI validate
+      # syntax and module wiring without needing real AWS state or credentials.
+      - run: terraform init -backend=false
+        working-directory: ${{ matrix.working-directory }}
+      - run: terraform validate
+        working-directory: ${{ matrix.working-directory }}
