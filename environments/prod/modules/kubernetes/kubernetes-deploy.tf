@@ -18,19 +18,19 @@ resource "helm_release" "cert-manager" {
 
 
 resource "helm_release" "nginx_ingress" {
-  name       = "nginx-ingress-controller"
+  name = "nginx-ingress-controller"
 
   repository       = "https://charts.bitnami.com/bitnami"
   chart            = "nginx-ingress-controller"
   create_namespace = true
   namespace        = "nginx-ingress"
-  
+
 
 }
 
 
 resource "helm_release" "csi_secrets_store" {
-  name       = "csi-secrets-store"
+  name = "csi-secrets-store"
 
   repository = "https://kubernetes-sigs.github.io/secrets-store-csi-driver/charts"
   chart      = "secrets-store-csi-driver"
@@ -40,7 +40,7 @@ resource "helm_release" "csi_secrets_store" {
 
 
 resource "helm_release" "aws_secrets_manager" {
-  depends_on = [ helm_release.csi_secrets_store ]
+  depends_on = [helm_release.csi_secrets_store]
   name       = "secrets-provider-aws"
 
   repository = "https://aws.github.io/secrets-store-csi-driver-provider-aws"

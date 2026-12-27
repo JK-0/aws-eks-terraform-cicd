@@ -9,9 +9,9 @@ module "aws_resources" {
 
 
 module "kubernetes" {
-  depends_on  = [module.aws_resources]
-  source      = "./modules/kubernetes"
-  mi_role_arn = module.aws_resources.mi_role_arn
+  depends_on      = [module.aws_resources]
+  source          = "./modules/kubernetes"
+  mi_role_arn     = module.aws_resources.mi_role_arn
   datadog_api_key = var.datadog_api_key
 }
 
@@ -32,7 +32,7 @@ data "kubernetes_service" "load_balancer" {
 
 
 resource "local_file" "load_balancer_hostname" {
-  depends_on = [ data.kubernetes_service.load_balancer ]
-  content    = "${data.kubernetes_service.load_balancer.status[0].load_balancer[0].ingress[0].hostname}"
+  depends_on = [data.kubernetes_service.load_balancer]
+  content    = data.kubernetes_service.load_balancer.status[0].load_balancer[0].ingress[0].hostname
   filename   = "${path.module}/loadbalancer.txt"
 }

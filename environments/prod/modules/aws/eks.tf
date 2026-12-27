@@ -41,7 +41,7 @@ resource "aws_iam_role_policy_attachment" "amazoneksclusterpolicy" {
 }
 resource "aws_iam_role_policy_attachment" "name" {
   policy_arn = aws_iam_policy.eks_cluster_iam_role_sg.arn
-  role       = aws_iam_role.eks_cluster_iam_role.name  
+  role       = aws_iam_role.eks_cluster_iam_role.name
 }
 
 

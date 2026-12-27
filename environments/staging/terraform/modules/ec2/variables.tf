@@ -27,17 +27,17 @@ variable "instance_name" {
 }
 
 variable "nginx_conf_path_source" {
-  type = string
+  type        = string
   description = "The NGINX configuration file content"
 }
 
 variable "ssl_certificate_fullchain_source" {
-  type = string
+  type        = string
   description = "The SSL certificate content"
 }
 
 variable "ssl_certificate_key_path_source" {
-  type = string
+  type        = string
   description = "The SSL certificate key content"
 }
 
@@ -46,7 +46,7 @@ variable "private_key_path" {
 }
 
 variable "options_ssl_nginx_source" {
-  type = string
+  type        = string
   description = "The SSL certificate key content"
 }
 
@@ -59,22 +59,22 @@ variable "ssl_dhparams_destination" {
 }
 
 variable "options_ssl_nginx_destination" {
-  type = string
+  type        = string
   description = "The SSL certificate key content"
 }
 
 variable "nginx_conf_path_destination" {
-  type = string
+  type        = string
   description = "The NGINX configuration file content"
 }
 
 variable "ssl_certificate_fullchain_destination" {
-  type = string
+  type        = string
   description = "The SSL certificate content"
 }
 
 variable "ssl_certificate_key_path_destination" {
-  type = string
+  type        = string
   description = "The SSL certificate key content"
 }
 

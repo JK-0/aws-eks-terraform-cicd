@@ -67,7 +67,7 @@ module "ec2" {
 }
 
 module "ecr" {
-  count       = var.create_ecr ? 1 : 0
+  count                   = var.create_ecr ? 1 : 0
   source                  = "../modules/ecr"
   aws_ecr_repository_name = var.aws_ecr_repository_name
 }

@@ -4,5 +4,5 @@ variable "instance_id" {
 
 variable "eip_name" {
   description = "Name tag for the EIP resource"
-  
+
 }

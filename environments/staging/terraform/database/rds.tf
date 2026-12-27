@@ -3,7 +3,7 @@
 ################################################################################
 
 module "db" {
-  source = "terraform-aws-modules/rds/aws"
+  source  = "terraform-aws-modules/rds/aws"
   version = "6.3.0"
 
   identifier = var.project_prefix
@@ -14,7 +14,7 @@ module "db" {
   family               = "postgres15" # DB parameter group
   major_engine_version = "15"         # DB option group
   instance_class       = "db.t3.micro"
- 
+
   # Min 20, Maximum: 65,536 GiB
   allocated_storage     = 20
   max_allocated_storage = 100
